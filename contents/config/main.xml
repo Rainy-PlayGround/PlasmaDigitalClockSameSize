@@ -35,6 +35,10 @@
       <label>Use Plasma default font and automatically determine font size.</label>
       <default>true</default>
     </entry>
+    <entry name="autoFontSize" type="Int">
+      <label>Maximum font size in points when using automatic font and size.</label>
+      <default>11</default>
+    </entry>
     <entry name="fontFamily" type="string">
       <label>Font family. e.g "arial". The system font is used if this is not set.</label>
       <default></default>

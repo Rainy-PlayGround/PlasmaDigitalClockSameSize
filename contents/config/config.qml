@@ -30,6 +30,7 @@ ConfigModel {
         name: i18n("Time Zones")
         icon: "preferences-system-time"
         source: "configTimeZones.qml"
+        includeMargins: false
     }
 
     readonly property PlasmaCalendar.EventPluginsManager eventPluginsManager: PlasmaCalendar.EventPluginsManager {
@@ -44,16 +45,12 @@ ConfigModel {
             required property string display
             required property string decoration
             required property string configUi
-            required property string configModule
-            required property string configComponent
             required property string pluginId
 
             name: display
             icon: decoration
             source: configUi
-
-            configUiModule: configModule
-            configUiComponent: configComponent
+            includeMargins: false
             visible: Plasmoid.configuration.enabledCalendarPlugins.indexOf(pluginId) > -1
         }
 

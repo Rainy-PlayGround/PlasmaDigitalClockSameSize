@@ -23,6 +23,7 @@ import org.kde.kirigami as Kirigami
 KCMUtils.SimpleKCM {
     id: appearancePage
     property alias cfg_autoFontAndSize: autoFontAndSizeRadioButton.checked
+    property alias cfg_autoFontSize: autoFontSizeSpinBox.value
 
     // boldText and fontStyleName are not used in DigitalClock.qml
     // However, they are necessary to remember the exact font style chosen.
@@ -45,13 +46,6 @@ KCMUtils.SimpleKCM {
     property alias cfg_use24hFormat: use24hFormat.currentIndex
     property alias cfg_dateDisplayFormat: dateDisplayFormat.currentIndex
 
-    property real comboBoxWidth: Math.max(dateDisplayFormat.implicitWidth,
-                                          showSecondsComboBox.implicitWidth,
-                                          displayTimeZoneFormat.implicitWidth,
-                                          use24hFormat.implicitWidth,
-                                          dateFormat.implicitWidth)
-
-
     Kirigami.FormLayout {
 
         RowLayout {
@@ -67,30 +61,24 @@ KCMUtils.SimpleKCM {
                 id: dateDisplayFormat
                 enabled: showDate.checked
                 visible: Plasmoid.formFactor !== PlasmaCore.Types.Vertical
-                Layout.preferredWidth: appearancePage.comboBoxWidth
                 model: [
                     i18n("Adaptive location"),
                     i18n("Always beside time"),
                     i18n("Always below time"),
                 ]
-                onActivated: appearancePage.cfg_dateDisplayFormat = currentIndex
+                onActivated: cfg_dateDisplayFormat = currentIndex
             }
-        }
-
-        Item {
-            Kirigami.FormData.isSection: true
         }
 
         QQC2.ComboBox {
             id: showSecondsComboBox
-            Layout.preferredWidth: appearancePage.comboBoxWidth
             Kirigami.FormData.label: i18n("Show seconds:")
             model: [
                 i18nc("@option:check", "Never"),
                 i18nc("@option:check", "Only in the tooltip"),
                 i18n("Always"),
             ]
-            onActivated: appearancePage.cfg_showSeconds = currentIndex;
+            onActivated: cfg_showSeconds = currentIndex;
         }
 
         Item {
@@ -117,31 +105,17 @@ KCMUtils.SimpleKCM {
             Kirigami.FormData.isSection: true
         }
 
-        RowLayout {
+        QQC2.ComboBox {
+            id: displayTimeZoneFormat
+
             Kirigami.FormData.label: i18n("Display time zone as:")
-            Kirigami.FormData.buddyFor: displayTimeZoneFormat
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
 
-            QQC2.ComboBox {
-                id: displayTimeZoneFormat
-
-                Layout.preferredWidth: appearancePage.comboBoxWidth
-                model: [
-                    i18n("Code"),
-                    i18n("City"),
-                    i18n("Offset from UTC time"),
-                ]
-                onActivated: appearancePage.cfg_displayTimezoneFormat = currentIndex
-            }
-            QQC2.Button {
-                id: switchTimeZoneButton
-                Layout.preferredWidth: Math.max(changeRegionalSettingsButton.implicitWidth, switchTimeZoneButton.implicitWidth)
-                visible: KConfig.KAuthorized.authorizeControlModule("kcm_clock")
-                text: i18nc("@action:button opens kcm", "Switch Time Zone…")
-                icon.name: "preferences-system-time"
-                onClicked: KCMUtils.KCMLauncher.openSystemSettings("kcm_clock")
-            }
+            model: [
+                i18n("Code"),
+                i18n("City"),
+                i18n("Offset from UTC time"),
+            ]
+            onActivated: cfg_displayTimezoneFormat = currentIndex
         }
 
         Item {
@@ -155,19 +129,16 @@ KCMUtils.SimpleKCM {
 
             QQC2.ComboBox {
                 id: use24hFormat
-                Layout.preferredWidth: appearancePage.comboBoxWidth
                 model: [
                     i18nc("@item:inlistbox time display option", "12-Hour"),
                     i18nc("@item:inlistbox time display option", "Use region defaults"),
                     i18nc("@item:inlistbox time display option", "24-Hour")
                 ]
-                onActivated: appearancePage.cfg_use24hFormat = currentIndex
+                onActivated: cfg_use24hFormat = currentIndex
             }
 
             QQC2.Button {
-                id: changeRegionalSettingsButton
                 visible: KConfig.KAuthorized.authorizeControlModule("kcm_regionandlang")
-                Layout.preferredWidth: Math.max(changeRegionalSettingsButton.implicitWidth, switchTimeZoneButton.implicitWidth)
                 text: i18nc("@action:button opens kcm", "Change Regional Settings…")
                 icon.name: "preferences-desktop-locale"
                 onClicked: KCMUtils.KCMLauncher.openSystemSettings("kcm_regionandlang")
@@ -185,7 +156,6 @@ KCMUtils.SimpleKCM {
 
             QQC2.ComboBox {
                 id: dateFormat
-                Layout.preferredWidth: appearancePage.comboBoxWidth
                 textRole: "label"
                 model: [
                     {
@@ -217,7 +187,7 @@ KCMUtils.SimpleKCM {
                         },
                     },
                 ]
-                onActivated: appearancePage.cfg_dateFormat = model[currentIndex]["name"];
+                onActivated: cfg_dateFormat = model[currentIndex]["name"];
 
                 Component.onCompleted: {
                     const isConfiguredDateFormat = item => item["name"] === Plasmoid.configuration.dateFormat;
@@ -226,19 +196,9 @@ KCMUtils.SimpleKCM {
             }
 
             QQC2.Label {
-                id: dateExampleLabel
-                Layout.preferredWidth: Math.max(changeRegionalSettingsButton.implicitWidth, switchTimeZoneButton.implicitWidth)
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignHCenter
+                Layout.fillWidth: true
                 textFormat: Text.PlainText
                 text: dateFormat.model[dateFormat.currentIndex].formatter(new Date());
-                QQC2.ToolTip.text: text
-                QQC2.ToolTip.visible: (exampleHoverHandler.hovered || activeFocus) && implicitWidth > width
-                // no ToolTip.delay, this is an edge case and we might as well show it immediately if it applies
-
-                HoverHandler {
-                    id: exampleHoverHandler
-                }
             }
         }
 
@@ -246,13 +206,13 @@ KCMUtils.SimpleKCM {
             id: customDateFormat
             Layout.fillWidth: true
             enabled: showDate.checked
-            visible: appearancePage.cfg_dateFormat === "custom"
+            visible: cfg_dateFormat === "custom"
         }
 
         QQC2.Label {
             text: i18n("<a href=\"https://doc.qt.io/qt-6/qml-qtqml-qt.html#formatDateTime-method\">Time Format Documentation</a>")
             enabled: showDate.checked
-            visible: appearancePage.cfg_dateFormat === "custom"
+            visible: cfg_dateFormat === "custom"
             wrapMode: Text.Wrap
 
             Layout.preferredWidth: Layout.maximumWidth
@@ -273,10 +233,10 @@ KCMUtils.SimpleKCM {
             buttons: [autoFontAndSizeRadioButton, manualFontAndSizeRadioButton]
         }
 
-        ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing
+        RowLayout {
             Kirigami.FormData.label: i18nc("@label:group", "Text display:")
             Kirigami.FormData.buddyFor: autoFontAndSizeRadioButton
+            spacing: Kirigami.Units.smallSpacing
 
             QQC2.RadioButton {
                 id: autoFontAndSizeRadioButton
@@ -284,13 +244,32 @@ KCMUtils.SimpleKCM {
             }
 
             QQC2.Label {
-                text: i18nc("@label", "Text will follow the system font and expand to fill the available space.")
-                Layout.leftMargin: autoFontAndSizeRadioButton.indicator.width + autoFontAndSizeRadioButton.spacing
+                text: i18nc("@label:spinbox", "Max size:")
                 textFormat: Text.PlainText
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font: Kirigami.Theme.smallFont
+                enabled: autoFontAndSizeRadioButton.checked
             }
+
+            QQC2.SpinBox {
+                id: autoFontSizeSpinBox
+                from: 1
+                to: 99
+                editable: true
+                enabled: autoFontAndSizeRadioButton.checked
+            }
+
+            QQC2.Label {
+                text: i18nc("@label:spinbox unit", "pt")
+                textFormat: Text.PlainText
+                enabled: autoFontAndSizeRadioButton.checked
+            }
+        }
+
+        QQC2.Label {
+            text: i18nc("@label", "Text will follow the system font and expand to fill the available space.")
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font: Kirigami.Theme.smallFont
         }
 
         RowLayout {
@@ -299,9 +278,9 @@ KCMUtils.SimpleKCM {
             QQC2.RadioButton {
                 id: manualFontAndSizeRadioButton
                 text: i18nc("@option:radio setting for manually configuring the font settings", "Manual")
-                checked: !appearancePage.cfg_autoFontAndSize
+                checked: !cfg_autoFontAndSize
                 onClicked: {
-                    if (appearancePage.cfg_fontFamily === "") {
+                    if (cfg_fontFamily === "") {
                         fontDialog.fontChosen = Kirigami.Theme.defaultFont
                     }
                 }
@@ -319,23 +298,17 @@ KCMUtils.SimpleKCM {
 
         }
 
-        ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing
-
-            QQC2.Label {
-                visible: manualFontAndSizeRadioButton.checked
-                Layout.leftMargin: manualFontAndSizeRadioButton.indicator.width + manualFontAndSizeRadioButton.spacing
-                text: i18nc("@info %1 is the font size, %2 is the font family", "%1pt %2", cfg_fontSize, fontDialog.fontChosen.family)
-                textFormat: Text.PlainText
-                font: fontDialog.fontChosen
-            }
-            QQC2.Label {
-                visible: manualFontAndSizeRadioButton.checked
-                Layout.leftMargin: manualFontAndSizeRadioButton.indicator.width + manualFontAndSizeRadioButton.spacing
-                text: i18nc("@info", "Note: size may be reduced if the panel is not thick enough.")
-                textFormat: Text.PlainText
-                font: Kirigami.Theme.smallFont
-            }
+        QQC2.Label {
+            visible: manualFontAndSizeRadioButton.checked
+            text: i18nc("@info %1 is the font size, %2 is the font family", "%1pt %2", cfg_fontSize, fontDialog.fontChosen.family)
+            textFormat: Text.PlainText
+            font: fontDialog.fontChosen
+        }
+        QQC2.Label {
+            visible: manualFontAndSizeRadioButton.checked
+            text: i18nc("@info", "Note: size may be reduced if the panel is not thick enough.")
+            textFormat: Text.PlainText
+            font: Kirigami.Theme.smallFont
         }
     }
 
@@ -350,7 +323,7 @@ KCMUtils.SimpleKCM {
         modality: Qt.WindowModal
         parentWindow: appearancePage.Window.window
 
-        property font fontChosen: null
+        property font fontChosen: Qt.font()
 
         onAccepted: {
             fontChosen = font

@@ -17,7 +17,6 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.private.digitalclock
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.clock
 
 MouseArea {
     id: main
@@ -80,19 +79,11 @@ MouseArea {
     Accessible.role: Accessible.Button
     Accessible.onPressAction: clicked(null)
 
-    Clock {
-        id: clock
-        timeZone: Plasmoid.configuration.lastSelectedTimezone
-        trackSeconds: Plasmoid.configuration.showSeconds == 2 // show seconds always
-        onDateTimeChanged: main.dateTimeChanged()
-        onTimeZoneChanged: main.setupLabels()
-    }
-
     Connections {
         target: Plasmoid
         function onContextualActionsAboutToShow() {
             ClipboardMenu.secondsIncluded = (Plasmoid.configuration.showSeconds === 2);
-            ClipboardMenu.timezone = clock.timeZone;
+            ClipboardMenu.currentDate = main.getCurrentTime();
         }
     }
 
@@ -130,9 +121,29 @@ MouseArea {
         }
     }
 
+    function getCurrentTime(): date {
+        const data = dataSource.data[Plasmoid.configuration.lastSelectedTimezone];
+        // The order of signal propagation is unspecified, so we might get
+        // here before the dataSource has updated. Alternatively, a buggy
+        // configuration view might set lastSelectedTimezone to a new time
+        // zone before applying the new list, or it may just be set to
+        // something invalid in the config file.
+        if (data === undefined) {
+            return new Date();
+        }
+
+        // get the time for the given time zone from the dataengine
+        const now = data["DateTime"];
+        // get current UTC time
+        const msUTC = now.getTime() + (now.getTimezoneOffset() * 60000);
+        // add the dataengine TZ offset to it
+        const currentTime = new Date(msUTC + (data["Offset"] * 1000));
+        return currentTime;
+    }
+
     function pointToPixel(pointSize: int): int {
-        const pixelsPerInch = Screen.pixelDensity * 25.4
-        return Math.round(pointSize / 72 * pixelsPerInch)
+        // Use 96 logical DPI so Qt's display scale handles HiDPI without double-scaling by physical monitor PPI.
+        return Math.round(pointSize / 72 * 96)
     }
 
     states: [
@@ -141,44 +152,27 @@ MouseArea {
             when: Plasmoid.formFactor === PlasmaCore.Types.Horizontal && !main.oneLineMode
 
             PropertyChanges {
-                main.Layout.fillHeight: true
-                main.Layout.fillWidth: false
-                main.Layout.minimumWidth: contentItem.width
-                main.Layout.maximumWidth: main.Layout.minimumWidth
+                target: main
+                Layout.fillHeight: true
+                Layout.fillWidth: false
+                Layout.minimumWidth: contentItem.width
+                Layout.maximumWidth: Layout.minimumWidth
+            }
+
+            PropertyChanges {
+                target: contentItem
 
                 // Keep the original compact bounding box: together with the
                 // descender offset below, this optically centers the equal-sized rows.
-                contentItem.height: timeLabel.height + (contentItem.Plasmoid.configuration.showDate || timeZoneLabel.visible ? 0.8 * timeLabel.height : 0)
-                contentItem.width: Math.max(timeLabel.width + (contentItem.Plasmoid.configuration.showDate ? timeZoneLabel.paintedWidth : 0),
+                height: timeLabel.height + (Plasmoid.configuration.showDate || timeZoneLabel.visible ? 0.8 * timeLabel.height : 0)
+                width: Math.max(timeLabel.width + (Plasmoid.configuration.showDate ? timeZoneLabel.paintedWidth : 0),
                                 timeZoneLabel.paintedWidth, dateLabel.paintedWidth) + Kirigami.Units.largeSpacing
+            }
 
-                labelsGrid.rows: labelsGrid.Plasmoid.configuration.showDate ? 1 : 2
+            PropertyChanges {
+                target: labelsGrid
 
-                timeLabel.height: sizehelper.height
-                timeLabel.width: sizehelper.contentWidth
-                timeLabel.font.pixelSize: timeLabel.height
-
-                timeZoneLabel.height: timeZoneLabel.Plasmoid.configuration.showDate ? 0.7 * timeLabel.height : 0.8 * timeLabel.height
-                timeZoneLabel.width: timeZoneLabel.Plasmoid.configuration.showDate ? timeZoneLabel.paintedWidth : timeLabel.width
-                timeZoneLabel.font.pixelSize: timeZoneLabel.height
-
-                // Same-size customization: the stacked date matches the time.
-                dateLabel.height: timeLabel.height
-                dateLabel.width: dateLabel.paintedWidth
-                dateLabel.verticalAlignment: Text.AlignVCenter
-                dateLabel.font.pixelSize: dateLabel.height
-
-                /*
-                 * The value 0.71 was picked by testing to give the clock the right
-                 * size (aligned with tray icons).
-                 * Value 0.56 seems to be chosen rather arbitrary as well such that
-                 * the time label is slightly larger than the date or time zone label
-                 * and still fits well into the panel with all the applied margins.
-                 */
-                sizehelper.height: Math.min(timeZoneLabel.Plasmoid.configuration.showDate || timeZoneLabel.visible ? main.height * 0.56 : main.height * 0.71,
-                                            fontHelper.font.pixelSize)
-
-                sizehelper.font.pixelSize: sizehelper.height
+                rows: Plasmoid.configuration.showDate ? 1 : 2
             }
 
             AnchorChanges {
@@ -187,11 +181,56 @@ MouseArea {
                 anchors.horizontalCenter: contentItem.horizontalCenter
             }
 
+            PropertyChanges {
+                target: timeLabel
+
+                height: sizehelper.height
+                width: sizehelper.contentWidth
+
+                font.pixelSize: timeLabel.height
+            }
+
+            PropertyChanges {
+                target: timeZoneLabel
+
+                height: Plasmoid.configuration.showDate ? 0.7 * timeLabel.height : 0.8 * timeLabel.height
+                width: Plasmoid.configuration.showDate ? timeZoneLabel.paintedWidth : timeLabel.width
+
+                font.pixelSize: timeZoneLabel.height
+            }
+
+            PropertyChanges {
+                target: dateLabel
+
+                // Same-size customization: the stacked date matches the time.
+                height: timeLabel.height
+                width: dateLabel.paintedWidth
+                verticalAlignment: Text.AlignVCenter
+
+                font.pixelSize: dateLabel.height
+            }
+
             AnchorChanges {
                 target: dateLabel
 
                 anchors.top: labelsGrid.bottom
                 anchors.horizontalCenter: labelsGrid.horizontalCenter
+            }
+
+            PropertyChanges {
+                target: sizehelper
+
+                /*
+                 * The value 0.71 was picked by testing to give the clock the right
+                 * size (aligned with tray icons).
+                 * Value 0.56 seems to be chosen rather arbitrary as well such that
+                 * the time label is slightly larger than the date or time zone label
+                 * and still fits well into the panel with all the applied margins.
+                 */
+                height: Math.min(Plasmoid.configuration.showDate || timeZoneLabel.visible ? main.height * 0.56 : main.height * 0.71,
+                                 fontHelper.font.pixelSize)
+
+                font.pixelSize: sizehelper.height
             }
         },
 
@@ -201,36 +240,19 @@ MouseArea {
             when: Plasmoid.formFactor !== PlasmaCore.Types.Vertical && main.oneLineMode
 
             PropertyChanges {
-                main.Layout.fillHeight: true
-                main.Layout.fillWidth: false
-                main.Layout.minimumWidth: contentItem.width
-                main.Layout.maximumWidth: main.Layout.minimumWidth
+                target: main
+                Layout.fillHeight: true
+                Layout.fillWidth: false
+                Layout.minimumWidth: contentItem.width
+                Layout.maximumWidth: Layout.minimumWidth
 
-                contentItem.height: sizehelper.height
-                contentItem.width: (dateLabel.visible ? dateLabel.width + dateLabel.anchors.rightMargin : 0) + labelsGrid.width
+            }
 
-                dateLabel.height: timeLabel.height
-                dateLabel.width: dateLabel.paintedWidth
+            PropertyChanges {
+                target: contentItem
 
-                dateLabel.font.pixelSize: 1024
-                dateLabel.verticalAlignment: Text.AlignVCenter
-                // between date and time; they are styled the same, so
-                // a space is more appropriate than smallSpacing
-                dateLabel.anchors.rightMargin: timeMetrics.advanceWidth(" ")
-                dateLabel.fontSizeMode: Text.VerticalFit
-
-                timeLabel.height: sizehelper.height
-                timeLabel.width: sizehelper.contentWidth
-                timeLabel.fontSizeMode: Text.VerticalFit
-
-                timeZoneLabel.height: 0.7 * timeLabel.height
-                timeZoneLabel.width: timeZoneLabel.paintedWidth
-                timeZoneLabel.fontSizeMode: Text.VerticalFit
-                timeZoneLabel.horizontalAlignment: Text.AlignHCenter
-
-                sizehelper.height: Math.min(main.height, fontHelper.contentHeight)
-                sizehelper.fontSizeMode: Text.VerticalFit
-                sizehelper.font.pixelSize: fontHelper.font.pixelSize
+                height: sizehelper.height
+                width: (dateLabel.visible ? dateLabel.width + timeMetrics.advanceWidth(" ") * 2 + separator.width : 0) + labelsGrid.width
             }
 
             AnchorChanges {
@@ -239,11 +261,55 @@ MouseArea {
                 anchors.right: contentItem.right
             }
 
+            PropertyChanges {
+                target: dateLabel
+
+                height: timeLabel.height
+                width: dateLabel.paintedWidth
+
+                // to debug font sizing issues
+                // onHeightChanged: () => console.log("height", timeMetrics.font.pixelSize, dateLabel.height)
+                // onWidthChanged: () => console.log("width", timeMetrics.advanceWidth("26"), dateLabel.width)
+
+                font.pixelSize: 1024
+                verticalAlignment: Text.AlignVCenter
+
+                fontSizeMode: Text.VerticalFit
+            }
+
             AnchorChanges {
                 target: dateLabel
 
-                anchors.right: labelsGrid.left
+                anchors.left: contentItem.left
                 anchors.verticalCenter: labelsGrid.verticalCenter
+            }
+
+            PropertyChanges {
+                target: timeLabel
+
+                height: sizehelper.height
+                width: sizehelper.contentWidth
+
+                fontSizeMode: Text.VerticalFit
+            }
+
+            PropertyChanges {
+                target: timeZoneLabel
+
+                height: 0.7 * timeLabel.height
+                width: timeZoneLabel.paintedWidth
+
+                fontSizeMode: Text.VerticalFit
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            PropertyChanges {
+                target: sizehelper
+
+                height: Math.min(main.height, fontHelper.contentHeight)
+
+                fontSizeMode: Text.VerticalFit
+                font.pixelSize: fontHelper.font.pixelSize
             }
         },
 
@@ -252,41 +318,61 @@ MouseArea {
             when: Plasmoid.formFactor === PlasmaCore.Types.Vertical
 
             PropertyChanges {
-                main.Layout.fillHeight: false
-                main.Layout.fillWidth: true
-                main.Layout.maximumHeight: contentItem.height
-                main.Layout.minimumHeight: main.Layout.maximumHeight
+                target: main
+                Layout.fillHeight: false
+                Layout.fillWidth: true
+                Layout.maximumHeight: contentItem.height
+                Layout.minimumHeight: Layout.maximumHeight
+            }
+
+            PropertyChanges {
+                target: contentItem
 
                 // The top margin is intentionally excluded because the optical
                 // descender offset already compensates for it.
-                contentItem.height: contentItem.Plasmoid.configuration.showDate ? labelsGrid.height + dateLabel.contentHeight : labelsGrid.height
-                contentItem.width: main.width
+                height: Plasmoid.configuration.showDate ? labelsGrid.height + dateLabel.contentHeight : labelsGrid.height
+                width: main.width
+            }
 
-                labelsGrid.rows: 2
+            PropertyChanges {
+                target: labelsGrid
 
-                timeLabel.height: sizehelper.contentHeight
-                timeLabel.width: main.width
-                timeLabel.font.pixelSize: Math.min(timeLabel.height, fontHelper.font.pixelSize)
-                timeLabel.fontSizeMode: Text.Fit
+                rows: 2
+            }
 
-                timeZoneLabel.height: Math.max(0.7 * timeLabel.height, dateLabel.minimumPixelSize)
-                timeZoneLabel.width: main.width
-                timeZoneLabel.fontSizeMode: Text.Fit
-                timeZoneLabel.minimumPixelSize: dateLabel.minimumPixelSize
-                timeZoneLabel.elide: Text.ElideRight
+            PropertyChanges {
+                target: timeLabel
 
-                dateLabel.width: main.width
+                height: sizehelper.contentHeight
+                width: main.width
+
+                font.pixelSize: Math.min(timeLabel.height, fontHelper.font.pixelSize)
+                fontSizeMode: Text.Fit
+            }
+
+            PropertyChanges {
+                target: timeZoneLabel
+
+                height: Math.max(0.7 * timeLabel.height, minimumPixelSize)
+                width: main.width
+
+                fontSizeMode: Text.Fit
+                minimumPixelSize: dateLabel.minimumPixelSize
+                elide: Text.ElideRight
+            }
+
+            PropertyChanges {
+                target: dateLabel
+
+                width: main.width
                 // Same-size customization: keep the date exact and wrap instead of shrinking.
-                dateLabel.height: dateLabel.contentHeight
-                dateLabel.fontSizeMode: Text.FixedSize
-                dateLabel.verticalAlignment: Text.AlignTop
-                dateLabel.font.pixelSize: timeLabel.font.pixelSize
-                dateLabel.elide: Text.ElideNone
-                dateLabel.wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                height: dateLabel.contentHeight
 
-                sizehelper.width: main.width
-                sizehelper.fontSizeMode: Text.HorizontalFit
-                sizehelper.font.pixelSize: fontHelper.font.pixelSize
+                fontSizeMode: Text.FixedSize
+                verticalAlignment: Text.AlignTop
+                font.pixelSize: timeLabel.font.pixelSize
+                elide: Text.ElideNone
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             }
 
             AnchorChanges {
@@ -295,6 +381,15 @@ MouseArea {
                 anchors.top: labelsGrid.bottom
                 anchors.horizontalCenter: labelsGrid.horizontalCenter
             }
+
+            PropertyChanges {
+                target: sizehelper
+
+                width: main.width
+
+                fontSizeMode: Text.HorizontalFit
+                font.pixelSize: fontHelper.font.pixelSize
+            }
         },
 
         State {
@@ -302,35 +397,70 @@ MouseArea {
             when: Plasmoid.formFactor !== PlasmaCore.Types.Vertical && Plasmoid.formFactor !== PlasmaCore.Types.Horizontal
 
             PropertyChanges {
-                main.Layout.fillHeight: false
-                main.Layout.fillWidth: false
-                main.Layout.minimumWidth: Kirigami.Units.gridUnit * 3
-                main.Layout.minimumHeight: Kirigami.Units.gridUnit * 3
+                target: main
+                Layout.fillHeight: false
+                Layout.fillWidth: false
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 3
+                Layout.minimumHeight: Kirigami.Units.gridUnit * 3
+            }
 
-                contentItem.height: main.height
-                contentItem.width: main.width
+            PropertyChanges {
+                target: contentItem
 
-                labelsGrid.rows: 2
+                height: main.height
+                width: main.width
+            }
 
-                timeLabel.height: sizehelper.height
-                timeLabel.width: main.width
-                timeLabel.fontSizeMode: Text.Fit
+            PropertyChanges {
+                target: labelsGrid
 
-                timeZoneLabel.height: 0.7 * timeLabel.height
-                timeZoneLabel.width: main.width
-                timeZoneLabel.fontSizeMode: Text.Fit
-                timeZoneLabel.minimumPixelSize: 1
+                rows: 2
+            }
 
-                dateLabel.height: 0.7 * timeLabel.height
-                dateLabel.font.pixelSize: 1024
-                dateLabel.width: Math.max(timeLabel.contentWidth, Kirigami.Units.gridUnit * 3)
-                dateLabel.verticalAlignment: Text.AlignVCenter
-                dateLabel.fontSizeMode: Text.Fit
-                dateLabel.minimumPixelSize: 1
-                dateLabel.wrapMode: Text.WordWrap
+            PropertyChanges {
+                target: timeLabel
 
-                sizehelper.height: {
-                    if (sizehelper.Plasmoid?.configuration.showDate) {
+                height: sizehelper.height
+                width: main.width
+
+                fontSizeMode: Text.Fit
+            }
+
+            PropertyChanges {
+                target: timeZoneLabel
+
+                height: 0.7 * timeLabel.height
+                width: main.width
+
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 1
+            }
+
+            PropertyChanges {
+                target: dateLabel
+
+                height: 0.7 * timeLabel.height
+                font.pixelSize: 1024
+                width: Math.max(timeLabel.contentWidth, Kirigami.Units.gridUnit * 3)
+                verticalAlignment: Text.AlignVCenter
+
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 1
+                wrapMode: Text.WordWrap
+            }
+
+            AnchorChanges {
+                target: dateLabel
+
+                anchors.top: labelsGrid.bottom
+                anchors.horizontalCenter: labelsGrid.horizontalCenter
+            }
+
+            PropertyChanges {
+                target: sizehelper
+
+                height: {
+                    if (Plasmoid.configuration.showDate) {
                         if (timeZoneLabel.visible) {
                             return 0.4 * main.height
                         }
@@ -340,16 +470,10 @@ MouseArea {
                     }
                     return main.height
                 }
-                sizehelper.width: main.width
-                sizehelper.fontSizeMode: Text.Fit
-                sizehelper.font.pixelSize: 1024
-            }
+                width: main.width
 
-            AnchorChanges {
-                target: dateLabel
-
-                anchors.top: labelsGrid.bottom
-                anchors.horizontalCenter: labelsGrid.horizontalCenter
+                fontSizeMode: Text.Fit
+                font.pixelSize: 1024
             }
         }
     ]
@@ -384,6 +508,9 @@ MouseArea {
         if (newIndex !== tzIndex) {
             Plasmoid.configuration.lastSelectedTimezone = Plasmoid.configuration.selectedTimeZones[newIndex];
             tzIndex = newIndex;
+
+            dataSource.dataChanged();
+            setupLabels();
         }
     }
 
@@ -439,7 +566,7 @@ MouseArea {
                 }
                 minimumPixelSize: 1
 
-                text: Qt.locale().toString(clock.dateTime, Plasmoid.configuration.showSeconds === 2 ? main.timeFormatWithSeconds : main.timeFormat)
+                text: Qt.formatTime(main.getCurrentTime(), Plasmoid.configuration.showSeconds === 2 ? main.timeFormatWithSeconds : main.timeFormat)
                 textFormat: Text.PlainText
 
                 verticalAlignment: Text.AlignVCenter
@@ -459,6 +586,23 @@ MouseArea {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
             }
+        }
+
+        Rectangle {
+            id: separator
+
+            property bool isOneLineMode: main.state == "oneLineDate"
+
+            height: timeLabel.height * 0.8
+            width: timeLabel.height / 16
+            radius: width / 2
+            color: Kirigami.Theme.textColor
+
+            anchors.leftMargin: timeMetrics.advanceWidth(" ") + width / 2
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: dateLabel.right
+
+            visible: isOneLineMode && Plasmoid.configuration.showDate
         }
 
         PlasmaComponents.Label {
@@ -506,7 +650,7 @@ MouseArea {
         font.weight: Plasmoid.configuration.autoFontAndSize ? Kirigami.Theme.defaultFont.weight : Plasmoid.configuration.fontWeight
         font.italic: Plasmoid.configuration.autoFontAndSize ? Kirigami.Theme.defaultFont.italic : Plasmoid.configuration.italicText
         // Keep the automatic clock compact while respecting explicit user sizes.
-        font.pixelSize: Plasmoid.configuration.autoFontAndSize ? main.pointToPixel(9) : main.pointToPixel(Plasmoid.configuration.fontSize)
+        font.pixelSize: Plasmoid.configuration.autoFontAndSize ? main.pointToPixel(Plasmoid.configuration.autoFontSize) : main.pointToPixel(Plasmoid.configuration.fontSize)
         fontSizeMode: Text.VerticalFit
 
         visible: false
@@ -557,9 +701,20 @@ MouseArea {
     }
 
     function setupLabels() {
+        const lastSelectedData = dataSource.data[Plasmoid.configuration.lastSelectedTimezone];
+        const localData = dataSource.data["Local"];
+        // The order of signal propagation is unspecified, so we might get
+        // here before the dataSource has updated. Alternatively, a buggy
+        // configuration view might set lastSelectedTimezone to a new time
+        // zone before applying the new list, or it may just be set to
+        // something invalid in the config file.
+        if (lastSelectedData === undefined || localData === undefined) {
+            return;
+        }
+
         const showTimezone = Plasmoid.configuration.showLocalTimezone
             || (Plasmoid.configuration.lastSelectedTimezone !== "Local"
-                && !clock.isSystemTimeZone);
+                && lastSelectedData["Timezone City"] !== localData["Timezone City"]);
 
         let timezoneString = "";
 
@@ -567,13 +722,18 @@ MouseArea {
             // format time zone as tz code, city or UTC offset
             switch (Plasmoid.configuration.displayTimezoneFormat) {
             case 0: // Code
-                timezoneString = clock.timeZoneCode;
+                timezoneString = lastSelectedData["Timezone Abbreviation"]
                 break;
             case 1: // City
-                timezoneString = TimeZonesI18n.i18nCity(clock.timeZone);
+                timezoneString = TimeZonesI18n.i18nCity(lastSelectedData["Timezone"]);
                 break;
             case 2: // Offset from UTC time
-                timezoneString = clock.timeZoneOffset;
+                const lastOffset = lastSelectedData["Offset"];
+                const symbol = lastOffset > 0 ? '+' : '';
+                const hours = Math.floor(lastOffset / 3600);
+                const minutes = Math.floor(lastOffset % 3600 / 60);
+
+                timezoneString = "UTC" + symbol + hours.toString().padStart(2, '0') + ":" + minutes.toString().padStart(2, '0');
                 break;
             }
             if ((Plasmoid.configuration.showDate || oneLineMode) && Plasmoid.formFactor === PlasmaCore.Types.Horizontal) {
@@ -584,7 +744,7 @@ MouseArea {
         timeZoneLabel.text = timezoneString;
 
         if (Plasmoid.configuration.showDate) {
-            dateLabel.text = main.dateFormatter(clock.dateTime);
+            dateLabel.text = dateFormatter(getCurrentTime());
         } else {
             // clear it so it doesn't take space in the layout
             dateLabel.text = "";
@@ -624,11 +784,18 @@ MouseArea {
         if (Plasmoid.configuration.showDate) {
             // If the date has changed, force size recalculation, because the day name
             // or the month name can now be longer/shorter, so we need to adjust applet size
-            const currentDate = Qt.formatDateTime(clock.dateTime, "yyyy-MM-dd");
+            const currentDate = Qt.formatDateTime(getCurrentTime(), "yyyy-MM-dd");
             if (lastDate !== currentDate) {
                 doCorrections = true;
                 lastDate = currentDate
             }
+        }
+
+        const currentTimeZoneOffset = dataSource.data["Local"]["Offset"] / 60;
+        if (currentTimeZoneOffset !== tzOffset) {
+            doCorrections = true;
+            tzOffset = currentTimeZoneOffset;
+            Date.timeZoneUpdated(); // inform the QML JS engine about TZ change
         }
 
         if (doCorrections) {
@@ -641,11 +808,27 @@ MouseArea {
     }
 
     Component.onCompleted: {
-        Plasmoid.configuration.selectedTimeZones = TimeZoneUtils.sortedTimeZones(Plasmoid.configuration.selectedTimeZones);
+        // Sort the time zones according to their offset
+        // Calling sort() directly on Plasmoid.configuration.selectedTimeZones
+        // has no effect, so sort a copy and then assign the copy to it
+        const byOffset = (a, b) => a.offset - b.offset;
+        const sortedTimeZones = Plasmoid.configuration.selectedTimeZones
+            .map(timeZone => ({
+                timeZone,
+                // If not found, move it to the bottom by giving it the highest offset as a fallback
+                offset: dataSource.data[timeZone]?.["Offset"] ?? 86400,
+            }));
+        sortedTimeZones.sort(byOffset);
+        Plasmoid.configuration.selectedTimeZones = sortedTimeZones
+            .map(({ timeZone }) => timeZone);
 
         setTimeZoneIndex();
+        tzOffset = -(new Date().getTimezoneOffset());
         dateTimeChanged();
         timeFormatCorrection();
+
+        dataSource.dataChanged
+            .connect(dateTimeChanged);
 
         dateFormatterChanged
             .connect(setupLabels);

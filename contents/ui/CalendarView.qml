@@ -21,7 +21,6 @@ import org.kde.plasma.private.digitalclock
 import org.kde.config as KConfig
 import org.kde.kcmutils as KCMUtils
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.clock
 
 // Top-level layout containing:
 // - Leading column with world clock and agenda view
@@ -49,7 +48,7 @@ PlasmaExtras.Representation {
 
     readonly property int paddings: Kirigami.Units.largeSpacing
     readonly property bool showAgenda: eventPluginsManager.enabledPlugins.length > 0
-    readonly property bool showClocks: clocksList.count > 1
+    readonly property bool showClocks: Plasmoid.configuration.selectedTimeZones.length > 1
 
     readonly property alias monthView: monthView
     // This helps synchronize the header of the agenda and the monthView.
@@ -180,7 +179,7 @@ PlasmaExtras.Representation {
             Layout.minimumHeight: Kirigami.Units.gridUnit * 4
 
             function formatDateWithoutYear(date: date): string {
-                // Unfortunately Qt overrides ECMA's Date.toLocaleDateString(),
+                // Unfortunatelly Qt overrides ECMA's Date.toLocaleDateString(),
                 // which is able to return locale-specific date-and-month-only date
                 // formats, with its dumb version that only supports Qt::DateFormat
                 // enum subset. So to get a day-and-month-only date format string we
@@ -315,7 +314,7 @@ PlasmaExtras.Representation {
                                 Layout.fillHeight: true
 
                                 color: eventItem.modelData.eventColor
-                                implicitWidth: 5
+                                width: 5
                                 visible: eventItem.modelData.eventColor !== ""
                             }
 
@@ -352,7 +351,7 @@ PlasmaExtras.Representation {
                                     : agenda.formatDateWithoutYear(eventItem.modelData.endDateTime)
                                 textFormat: Text.PlainText
                                 horizontalAlignment: Qt.AlignRight
-                                opacity: 0.75
+                                opacity: 0.7
 
                                 visible: eventItem.hasTime
                             }
@@ -495,7 +494,7 @@ PlasmaExtras.Representation {
 
                     required property string modelData
 
-                    readonly property bool isCurrentTimeZone: tzClock.timeZone == root.currentTimeZone
+                    readonly property bool isCurrentTimeZone: root.timeZoneResolvesToLastSelectedTimeZone(modelData)
 
                     width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
 
@@ -503,25 +502,19 @@ PlasmaExtras.Representation {
                     rightPadding: calendar.paddings
 
                     highlighted: ListView.isCurrentItem
-                    Accessible.name: Plasmoid.configuration.displayTimezoneAsCode ? tzClock.timeZoneCode : TimeZonesI18n.i18nCity(tzClock.timeZone);
-                    Accessible.description: root.formatTime(tzClock.dateTime, Plasmoid.configuration.showSeconds === 2)
+                    Accessible.name: root.displayStringForTimeZone(modelData)
+                    Accessible.description: root.timeForZone(modelData, Plasmoid.configuration.showSeconds === 2)
 
                     // Only highlight with keyboard
                     down: false
                     hoverEnabled: false
-
-                    Clock {
-                        id: tzClock
-                        timeZone: listItem.modelData
-                        trackSeconds: Plasmoid.configuration.showSeconds === 2 // Always
-                    }
 
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.smallSpacing
 
                         PlasmaComponents.Label {
                             Layout.fillWidth: true
-                            text: Plasmoid.configuration.displayTimezoneAsCode ? tzClock.timeZoneCode : TimeZonesI18n.i18nCity(tzClock.timeZone);
+                            text: root.displayStringForTimeZone(listItem.modelData)
                             textFormat: Text.PlainText
                             font.weight: listItem.isCurrentTimeZone ? Font.Bold : Font.Normal
                             maximumLineCount: 1
@@ -530,7 +523,7 @@ PlasmaExtras.Representation {
 
                         PlasmaComponents.Label {
                             horizontalAlignment: Qt.AlignRight
-                            text: root.formatTime(tzClock.dateTime, Plasmoid.configuration.showSeconds === 2)
+                            text: root.timeForZone(listItem.modelData, Plasmoid.configuration.showSeconds === 2)
                             textFormat: Text.PlainText
                             font.weight: listItem.isCurrentTimeZone ? Font.Bold : Font.Normal
                             elide: Text.ElideRight
@@ -552,7 +545,7 @@ PlasmaExtras.Representation {
             right: monthViewWrapper.left
             bottom: parent.bottom
             // Stretch all the way to the top of a dialog. This magic comes
-            // from PlasmaCore.PlasmaWindow::topPadding and CompactApplet containment.
+            // from PlasmaCore.Dialog::margins and CompactApplet containment.
             topMargin: calendar.parent ? -calendar.parent.y : 0
         }
 
@@ -595,7 +588,7 @@ PlasmaExtras.Representation {
             borderOpacity: 0.25
 
             eventPluginsManager: eventPluginsManager
-            today: root.currentTime
+            today: root.currentDateTimeInSelectedTimeZone
             firstDayOfWeek: Plasmoid.configuration.firstDayOfWeek > -1
                 ? Plasmoid.configuration.firstDayOfWeek
                 : Qt.locale().firstDayOfWeek
